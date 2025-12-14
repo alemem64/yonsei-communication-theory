@@ -1,0 +1,380 @@
+\documentclass[11pt,a4paper]{article}
+
+% Korean Support
+\usepackage{kotex}
+\usepackage[utf8]{inputenc}
+
+% Basic Packages
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{geometry}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{setspace}
+\usepackage{amsmath}
+\usepackage{amssymb}
+
+% Page Geometry
+\geometry{margin=2.5cm}
+
+% Line Spacing
+\setstretch{1.5}
+
+% Code Style Settings
+\definecolor{codegreen}{rgb}{0,0.6,0}
+\definecolor{codegray}{rgb}{0.5,0.5,0.5}
+\definecolor{codepurple}{rgb}{0.58,0,0.82}
+\definecolor{backcolour}{rgb}{0.95,0.95,0.92}
+
+\lstset{
+    language=Python,
+    basicstyle=\ttfamily\small,
+    backgroundcolor=\color{backcolour},
+    commentstyle=\color{codegreen},
+    keywordstyle=\color{magenta},
+    numberstyle=\tiny\color{codegray},
+    stringstyle=\color{codepurple},
+    frame=single,
+    breaklines=true,
+    showstringspaces=false,
+    tabsize=4,
+    captionpos=b
+}
+
+\begin{document}
+
+\begin{center}
+    {\Large\textbf{Student ID: 2024193011}} \\[0.5em]
+    {\Large\textbf{Name: Jaewan Shin}} \\[0.5em]
+    {\Large\textbf{2025.12.1}}
+\end{center}
+
+\vspace{1em}
+
+\section*{Problem 1: OFDM BER Performance}
+
+OFDM 시스템에서 4-QAM 변조, FFT Size 64, CP Size 16, Frequency Flat Fading 채널 환경에서의 BER 성능을 분석했다.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth]{figure/1.png}
+    \caption{BER vs Eb/N0 for OFDM (4-QAM, Flat Fading)}
+    \label{fig:ofdm_ber}
+\end{figure}
+
+Figure \ref{fig:ofdm_ber}는 시뮬레이션 결과(파란색 실선)와 이론적인 Rayleigh Fading 환경에서의 BER 곡선(빨간색 점선)을 비교한 것이다.
+그래프를 통해 시뮬레이션 결과가 이론값과 완벽하게 일치함을 확인할 수 있다.
+이는 OFDM 시스템이 Frequency Flat Fading 채널에서 동작할 때, 단일 탭 페이딩 채널의 이론적 성능을 따름을 보여준다.
+
+% [수정됨] & -> \&
+\subsection*{Implementation Details \& Code}
+
+OFDM 송수신 과정의 수식적 모델과 구현 코드는 다음과 같다.
+
+\textbf{1. Signal Generation \& Normalization:}
+4-QAM 심볼은 $1/\sqrt{2}$로 정규화하여 평균 전력이 1이 되도록 설정했다.
+\begin{equation}
+    S \in \left\{ \frac{\pm 1 \pm j}{\sqrt{2}} \right\}
+\end{equation}
+
+\textbf{2. Noise Power Calculation:}
+$E_b=1$로 가정할 때, Noise Variance $N_0$는 선형 SNR 스케일에서 다음과 같이 계산된다.
+\begin{equation}
+    SNR_{\text{linear}} = 10^{\frac{SNR_{dB}}{10}}, \quad N_0 = \frac{1}{SNR_{\text{linear}}}
+\end{equation}
+
+\textbf{3. Python Implementation:}
+아래는 해당 로직을 구현한 Python 코드이다.
+
+\begin{lstlisting}[caption=OFDM Simulation Code]
+import numpy as np
+import matplotlib.pyplot as plt
+
+# 1. System Parameters
+N_fft = 64              # FFT Size
+N_cp = 16               # Cyclic Prefix Size
+M = 4                   # 4-QAM (QPSK)
+k = int(np.log2(M))     # Bits per symbol (2 bits)
+num_ofdm_symbols = 5000 # Number of OFDM symbols
+
+EbN0_dB_range = np.arange(0, 31, 2)
+ber_results = []
+
+for EbN0_dB in EbN0_dB_range:
+    # (1) Calculate Noise Power
+    # SNR (dB) = Eb/N0 (dB) + 10log10(k)
+    SNR_dB = EbN0_dB + 10 * np.log10(k)
+    SNR_linear = 10 ** (SNR_dB / 10.0)
+    noise_power = 1.0 / SNR_linear
+    
+    # (2) Transmitter
+    num_bits = num_ofdm_symbols * N_fft * k
+    tx_bits = np.random.randint(0, 2, num_bits)
+    
+    # QPSK Mapping (Normalized by 1/sqrt(2))
+    tx_symbols_complex = []
+    for i in range(0, len(tx_bits), 2):
+        b0 = tx_bits[i]
+        b1 = tx_bits[i+1]
+        real = 1 if b0 == 0 else -1
+        imag = 1 if b1 == 0 else -1
+        tx_symbols_complex.append((real + 1j * imag) / np.sqrt(2))
+    tx_symbols_complex = np.array(tx_symbols_complex)
+    
+    # Reshape for OFDM blocks
+    tx_blocks = tx_symbols_complex.reshape(num_ofdm_symbols, N_fft)
+    
+    # Perform IFFT
+    x_ifft = np.fft.ifft(tx_blocks, axis=1) * np.sqrt(N_fft)
+    
+    # Add Cyclic Prefix
+    x_cp = np.concatenate((x_ifft[:, -N_cp:], x_ifft), axis=1)
+    
+    # (3) Channel (Flat Rayleigh Fading)
+    h = (np.random.randn(num_ofdm_symbols, 1) + 1j * np.random.randn(num_ofdm_symbols, 1)) / np.sqrt(2)
+    
+    # Pass through channel & Add AWGN
+    y_channel = x_cp * h 
+    noise = np.sqrt(noise_power / 2) * (np.random.randn(*y_channel.shape) + 1j * np.random.randn(*y_channel.shape))
+    y_received = y_channel + noise
+    
+    # (4) Receiver
+    # Remove CP & Perform FFT
+    y_no_cp = y_received[:, N_cp:]
+    y_fft = np.fft.fft(y_no_cp, axis=1) / np.sqrt(N_fft)
+    
+    # Zero-Forcing Equalization (Perfect CSI)
+    y_eq = y_fft / h
+    
+    # (5) Demodulation & BER Calculation
+    y_eq_flat = y_eq.flatten()
+    rx_bit0 = np.where(y_eq_flat.real > 0, 0, 1)
+    rx_bit1 = np.where(y_eq_flat.imag > 0, 0, 1)
+    rx_bits = np.vstack((rx_bit0, rx_bit1)).reshape((-1,), order='F')
+    
+    errors = np.sum(tx_bits != rx_bits)
+    ber_results.append(errors / num_bits)
+\end{lstlisting}
+
+\section*{Problem 2: Diversity (SIMO vs MISO)}
+
+SIMO (1 Tx, 2 Rx) 시스템에서의 MRC 기법과 MISO (2 Tx, 1 Rx) 시스템에서의 Alamouti 코딩 기법의 성능을 비교했다.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth]{figure/2.png}
+    \caption{BER Performance: SIMO(MRC) vs MISO(Alamouti)}
+    \label{fig:diversity}
+\end{figure}
+
+Figure \ref{fig:diversity}에서 두 그래프 모두 Diversity Order가 2로 같음을 알 수 있다.
+그러나 동일한 BER을 얻기 위해 MISO 시스템이 SIMO 시스템보다 약 3dB 더 높은 $E_b/N_0$를 필요로 한다.
+이는 MISO의 송신 전력이 두 안테나로 분산($P/2$)되기 때문에 발생하는 Array Gain 손실 때문이다.
+
+% [수정됨] & -> \&
+\subsection*{Implementation Details \& Code}
+
+\textbf{1. SIMO (MRC):}
+수신 신호 $\mathbf{y} = \mathbf{h}s + \mathbf{n}$에 대해 $\mathbf{h}^H$를 곱하여 SNR을 최대화했다.
+\begin{equation}
+    \hat{s}_{MRC} = \mathbf{h}^H \mathbf{y} = \sum_{i=1}^{N_R} |h_i|^2 s + \tilde{n}
+\end{equation}
+
+\textbf{2. MISO (Alamouti):}
+총 송신 전력을 일정하게 유지하기 위해 각 안테나의 신호를 $1/\sqrt{2}$로 스케일링했다.
+\begin{equation}
+    \mathbf{C} = \frac{1}{\sqrt{2}} \begin{bmatrix} s_1 & s_2 \\ -s_2^* & s_1^* \end{bmatrix}
+\end{equation}
+
+\begin{lstlisting}[caption=Diversity Simulation Code]
+# Simulation Parameters
+N_bits = 100000         # Number of bits (BPSK)
+EbN0_dB_range = np.arange(0, 26, 2)
+
+for EbN0_dB in EbN0_dB_range:
+    # Noise setup (Es = Eb = 1 for BPSK)
+    EbN0_linear = 10 ** (EbN0_dB / 10.0)
+    N0 = 1.0 / EbN0_linear
+    noise_std = np.sqrt(N0 / 2)
+    
+    tx_bits = np.random.randint(0, 2, N_bits)
+    s = 2 * tx_bits - 1 # BPSK Symbols
+    
+    # --- SIMO (1 Tx, 2 Rx) with MRC ---
+    h_simo = (np.random.randn(2, N_bits) + 1j * np.random.randn(2, N_bits)) / np.sqrt(2)
+    n_simo = noise_std * (np.random.randn(2, N_bits) + 1j * np.random.randn(2, N_bits))
+    y_simo = h_simo * s + n_simo
+    
+    # Maximum Ratio Combining
+    s_est_simo = np.sum(np.conj(h_simo) * y_simo, axis=0)
+    rx_bits_simo = (s_est_simo.real > 0).astype(int)
+    
+    # --- MISO (2 Tx, 1 Rx) with Alamouti ---
+    s_pairs = s.reshape(-1, 2)
+    num_pairs = s_pairs.shape[0]
+    h_miso = (np.random.randn(num_pairs, 2) + 1j * np.random.randn(num_pairs, 2)) / np.sqrt(2)
+    
+    # Transmit Power Normalization (1/sqrt(2))
+    scale = 1 / np.sqrt(2)
+    
+    # Channel and Noise
+    n1 = noise_std * (np.random.randn(num_pairs) + 1j * np.random.randn(num_pairs))
+    n2 = noise_std * (np.random.randn(num_pairs) + 1j * np.random.randn(num_pairs))
+    
+    # Received Signals (Alamouti Encoding)
+    h1 = h_miso[:, 0]; h2 = h_miso[:, 1]
+    r1 = scale * (h1 * s_pairs[:, 0] + h2 * s_pairs[:, 1]) + n1
+    r2 = scale * (-h1 * np.conj(s_pairs[:, 1]) + h2 * np.conj(s_pairs[:, 0])) + n2
+    
+    # Alamouti Combining
+    s1_hat = np.conj(h1) * r1 + h2 * np.conj(r2)
+    s2_hat = np.conj(h2) * r1 - h1 * np.conj(r2)
+    s_est_miso = np.vstack((s1_hat, s2_hat)).T.flatten()
+    rx_bits_miso = (s_est_miso.real > 0).astype(int)
+\end{lstlisting}
+
+\section*{Problem 3: Achievable Rate of Spatial Multiplexing}
+
+2x2 MIMO 시스템에서 Spatial Multiplexing과 ZF 수신기를 사용했을 때의 Achievable Rate를 SISO 시스템과 비교했다.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth]{figure/3.png}
+    \caption{Achievable Rate: SISO vs 2x2 MIMO (ZF)}
+    \label{fig:rate}
+\end{figure}
+
+높은 SNR 영역에서 2x2 MIMO(빨간색 실선)의 전송률 기울기가 SISO(파란색 점선)의 약 2배가 됨을 확인할 수 있다.
+이는 Multiplexing Gain이 2배로 증가했기 때문이다.
+
+% [수정됨] & -> \&
+\subsection*{Implementation Details \& Code}
+
+\textbf{1. Noise Enhancement in ZF:}
+ZF 수신 행렬 $\mathbf{W} = \mathbf{H}^{-1}$을 사용하면 각 스트림의 잡음 전력이 증폭된다. 증폭 계수는 다음과 같다.
+\begin{equation}
+    \text{Noise Factor}_k = [(\mathbf{H}^H \mathbf{H})^{-1}]_{kk}
+\end{equation}
+
+% [수정됨] & -> \&
+\textbf{2. SINR \& Capacity:}
+각 스트림의 SINR은 송신 전력 분배($P/2$)와 잡음 증폭을 고려하여 계산된다.
+\begin{equation}
+    \text{SINR}_k = \frac{P/2}{\sigma^2 \cdot [(\mathbf{H}^H \mathbf{H})^{-1}]_{kk}}, \quad C = \sum \log_2(1 + \text{SINR}_k)
+\end{equation}
+
+\begin{lstlisting}[caption=MIMO Capacity Simulation Code]
+num_iterations = 10000
+SNR_dB_range = np.arange(0, 31, 2)
+
+for SNR_dB in SNR_dB_range:
+    SNR_linear = 10 ** (SNR_dB / 10.0)
+    P_total = SNR_linear
+    noise_power = 1.0
+    
+    # (1) SISO Capacity
+    h_siso = (np.random.randn() + 1j * np.random.randn()) / np.sqrt(2)
+    c_siso = np.log2(1 + P_total * (np.abs(h_siso)**2) / noise_power)
+    
+    # (2) 2x2 MIMO Spatial Multiplexing (ZF Receiver)
+    H = (np.random.randn(2, 2) + 1j * np.random.randn(2, 2)) / np.sqrt(2)
+    
+    try:
+        # Zero-Forcing Matrix W = H^-1
+        W = np.linalg.inv(H)
+        
+        # Calculate Noise Enhancement Factor: diag((H^H H)^-1)
+        # Using W * W^H since W = H^-1
+        H_inv_sq = np.dot(W, np.conj(W).T)
+        noise_amplification = np.real(np.diag(H_inv_sq))
+        
+        # Calculate SINR per stream (Power per antenna = P_total / 2)
+        signal_power_per_stream = P_total / 2
+        sinr_stream_1 = signal_power_per_stream / (noise_power * noise_amplification[0])
+        sinr_stream_2 = signal_power_per_stream / (noise_power * noise_amplification[1])
+        
+        c_mimo = np.log2(1 + sinr_stream_1) + np.log2(1 + sinr_stream_2)
+    except np.linalg.LinAlgError:
+        pass
+\end{lstlisting}
+
+\section*{Problem 4: Error Rate of Spatial Multiplexing}
+
+동일한 2x2 MIMO Spatial Multiplexing 환경(4-QAM)에서 ZF 수신기와 MLD 수신기의 BER 성능을 비교했다.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth]{figure/4.png}
+    \caption{BER Performance: ZF vs MLD (2x2 MIMO, 4-QAM)}
+    \label{fig:mimo_ber}
+\end{figure}
+
+MLD(빨간색 실선)가 ZF(파란색 실선)보다 월등히 우수한 성능을 보이며, Diversity Order가 2를 따르는 반면 ZF는 1을 따른다.
+
+% [수정됨] & -> \&
+\subsection*{Implementation Details \& Code}
+
+\textbf{1. Zero-Forcing (ZF):}
+수신 신호에 역행렬을 곱하여 간섭을 제거한 후 Slicing 한다.
+\begin{equation}
+    \hat{\mathbf{x}}_{ZF} = \mathbf{H}^{-1}\mathbf{y}
+\end{equation}
+
+\textbf{2. Maximum Likelihood Detection (MLD):}
+가능한 모든 송신 벡터 조합 $\mathcal{C}$ (총 $4^2=16$개)에 대해 유클리드 거리를 계산하여 최솟값을 찾는다.
+\begin{equation}
+    \hat{\mathbf{x}}_{ML} = \arg \min_{\mathbf{c} \in \mathcal{C}} \|\mathbf{y} - \mathbf{H}\mathbf{c}\|^2
+\end{equation}
+
+\begin{lstlisting}[caption=MIMO BER Simulation Code]
+import itertools
+
+N_tx = 2; N_rx = 2
+Mod_order = 4 # QPSK
+qpsk_constellation = np.array([1+1j, 1-1j, -1+1j, -1-1j])
+
+# Generate Codebook for MLD (16 combinations)
+possible_symbols = list(itertools.product(qpsk_constellation, repeat=N_tx))
+codebook = np.array(possible_symbols).T # shape: (2, 16)
+
+for EbN0_dB in EbN0_dB_range:
+    EbN0_linear = 10 ** (EbN0_dB / 10.0)
+    N0 = 1.0 / EbN0_linear
+    noise_std = np.sqrt(N0 / 2)
+    
+    # (1) Data Generation
+    tx_indices = np.random.randint(0, Mod_order, N_tx)
+    tx_symbols = qpsk_constellation[tx_indices]
+    x = tx_symbols.reshape(N_tx, 1)
+    
+    # Channel & Noise
+    H = (np.random.randn(N_rx, N_tx) + 1j * np.random.randn(N_rx, N_tx)) / np.sqrt(2)
+    n = noise_std * (np.random.randn(N_rx, 1) + 1j * np.random.randn(N_rx, 1))
+    y = np.dot(H, x) + n
+    
+    # (2) Zero-Forcing (ZF) Detector
+    try:
+        H_inv = np.linalg.inv(H)
+        x_est_zf_raw = np.dot(H_inv, y)
+        
+        # Hard Decision (Find nearest QPSK symbol)
+        dist_zf = np.abs(x_est_zf_raw - qpsk_constellation.reshape(1, -1))**2
+        min_idx_zf = np.argmin(dist_zf, axis=1)
+    except: pass
+
+    # (3) Maximum Likelihood Detection (MLD)
+    # Calculate H * c for all candidates
+    Hx_candidates = np.dot(H, codebook)
+    
+    # Euclidean Distance Calculation: || y - Hc ||^2
+    diff = y - Hx_candidates
+    dist_sq = np.sum(np.abs(diff)**2, axis=0)
+    best_idx = np.argmin(dist_sq)
+    
+    # Select best vector
+    x_est_mld = codebook[:, best_idx]
+\end{lstlisting}
+
+\end{document}
